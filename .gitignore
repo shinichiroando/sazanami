@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# Compiled C extensions -- rebuild via the Makefiles
+#   make -C sazanami_lib/wo_trace_c
+*.so
+*.o
+
+# Monte Carlo / run outputs -- regenerate with run_prod_fw.py
+*.npz
+status.txt
+
+# Paper (LaTeX) build artifacts
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+paper/*.synctex.gz
+
+# OS / editor
+.DS_Store
