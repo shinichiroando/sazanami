@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="sazanami" width="380">
+</p>
+
 # SAZANAMI
 
 **SAZANAMI** — *Strong-lensing Amplification at Z, Arrival-time Numerics and
