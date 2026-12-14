@@ -1325,7 +1325,7 @@ def _apply_mass_cut(micro, m_sub_min, m_sub_max):
 
 
 def compute_wo_realization(macro: MacroLens, *,
-                           images=("minimum",),
+                           images=("minimum", "saddle"),
                            macro_method: str = "ext",
                            f0_Hz: float = 3.0e-3,
                            light_sub_mass_frac: float = 1.0e-10,
@@ -1341,6 +1341,7 @@ def compute_wo_realization(macro: MacroLens, *,
                            n_w: int = 200,
                            w_grid=None,
                            n_workers: int = 1,
+                           saddle_overrides: dict | None = None,
                            min_overrides: dict | None = None,
                            verbose: bool = False) -> dict:
     """Per-image wave-optics amplification factor ``F(w)`` for ONE macro
@@ -1403,7 +1404,7 @@ def compute_wo_realization(macro: MacroLens, *,
       {'kind', 'method'('bespoke'), 'res', 'w', 'F_full', 'F_GO',
        'envelope'(|F_full|/|F_GO|), 'n_wo_subs'}.
     """
-    valid = {"minimum"}
+    valid = {"minimum", "saddle"}
     if isinstance(images, str):
         images = (images,)
     images = tuple(images)
@@ -1417,7 +1418,8 @@ def compute_wo_realization(macro: MacroLens, *,
 
     from sazanami_lib.wo_frame import (
         build_wo_frame, build_wo_frame_ext)
-    from sazanami_lib.solver_rigorous import compute_minimum_fw_wo
+    from sazanami_lib.solver_rigorous import (
+        compute_saddle_fw_clean, compute_minimum_fw_wo)
 
     f0 = f0_Hz * _sh.Hz
     w_lo = float(macro.f_min) / f0
@@ -1465,13 +1467,18 @@ def compute_wo_realization(macro: MacroLens, *,
             continue
 
         wo = _frame(img_type, micro)
-        kw = dict(s_lo=1e-3, s_hi=float(min_s_hi), n_s=int(min_n_s),
-                  n_workers=n_workers, tail_correct=True,
-                  verbose=verbose)
-        kw.update(min_overrides or {})
-        res = compute_minimum_fw_wo(wo, w_band, **kw)
-        F_full = res.F_full
-        F_GO = res.F_GO
+        if img_type == "minimum":  # bespoke (default)
+            kw = dict(s_lo=1e-3, s_hi=float(min_s_hi), n_s=int(min_n_s),
+                      n_workers=n_workers, tail_correct=True,
+                      verbose=verbose)
+            kw.update(min_overrides or {})
+            res = compute_minimum_fw_wo(wo, w_band, **kw)
+        else:  # saddle (bespoke CLEAN)
+            kw = dict(n_workers=n_workers, verbose=verbose)
+            kw.update(saddle_overrides or {})
+            res = compute_saddle_fw_clean(wo, w_band, **kw)
+        F_full = res.F_full if img_type == "minimum" else res.F_sad_full
+        F_GO = res.F_GO if img_type == "minimum" else res.F_GO_sad
         out[img_type] = dict(
             kind=img_type, method="bespoke", res=res, w=w_band, micro=micro,
             F_full=F_full, F_GO=F_GO,

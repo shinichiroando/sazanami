@@ -215,6 +215,55 @@ def analytic_log_ft(coeff: float, S: float, w: np.ndarray) -> np.ndarray:
     return coeff * out
 
 
+def _const_tail_ft(R_outer: float, s_hi: float, w: np.ndarray) -> np.ndarray:
+    """Abel-regularised ∫_{s_hi}^∞ R_outer·e^{iws} ds = −R_outer e^{iw s_hi}/(iw).
+
+    The minimum residual R(s)=I−2π√μ does NOT decay within the patch
+    (sub-induced ~log growth). Filon over [0,s_hi] hard-truncates it,
+    leaving a seed-common boundary ring of constant amplitude ~R(s_hi).
+    Modelling the tail as the (numerically measured) outer value and
+    adding its analytic transform removes that ring without windowing
+    bias or any theoretical-macro template.
+    """
+    w = np.asarray(w, dtype=float)
+    out = np.zeros_like(w, dtype=np.complex128)
+    nz = np.abs(w) > 1e-12
+    out[nz] = -R_outer * np.exp(1j * w[nz] * s_hi) / (1j * w[nz])
+    return out
+
+
+def _logtail_ft(a0: float, c: float, s_hi: float,
+                w: np.ndarray) -> np.ndarray:
+    """Abel-regularised ∫_{s_hi}^∞ (a0 + c·log s) e^{iws} ds for w>0.
+
+    With WO subs the minimum residual R(s)=I−2π√μ does NOT decay; it
+    grows as ``a0 + c·log s`` (never turns over within s≲1000). A bare
+    constant tail (``_const_tail_ft``, c≡0) under-fits the log slope of
+    strong-sub seeds, leaving a residual high-f boundary ring. Closed
+    form via the cosine/sine integrals (``scipy.special.sici``) — no
+    complex exp1 needed since w_WO>0 throughout:
+
+        J ≡ ∫_{s_hi}^∞ e^{iws}/s ds = -Ci(x) + i(π/2 - Si(x)),  x=w·s_hi
+        ∫_{s_hi}^∞ log s·e^{iws} ds = -[log(s_hi)·e^{iw s_hi} + J]/(iw)
+
+    so the full tail is
+        -(a0 + c·log s_hi)·e^{iw s_hi}/(iw) - c·J/(iw).
+    For c=0 this is identically ``_const_tail_ft(a0, s_hi, w)`` (the
+    constant-tail model is the c→0 special case — kept consistent).
+    """
+    w = np.asarray(w, dtype=float)
+    out = np.zeros_like(w, dtype=np.complex128)
+    nz = np.abs(w) > 1e-12
+    wn = w[nz]
+    x = wn * s_hi
+    si, ci = sici(x)
+    J = -ci + 1j * (0.5 * np.pi - si)        # ∫_{s_hi}^∞ e^{iws}/s ds
+    iw = 1j * wn
+    eph = np.exp(1j * wn * s_hi)
+    out[nz] = -(a0 + c * np.log(s_hi)) * eph / iw - c * J / iw
+    return out
+
+
 _PARG: dict = {}
 
 
@@ -246,8 +295,10 @@ def _pool_one(arg):
             g["Psi"], g["y"], g["img"], s, g["sc"], g["sr"],
             g["opts"], g["msc"])
     else:
-        raise NotImplementedError(
-            "saddle tracing is not part of the minimum-only build")
+        from sazanami_lib.saddle import _sad_trace_single
+        val, ok = _sad_trace_single(
+            g["Psi"], g["y"], g["img"], float(s),
+            g["sc"], g["sr"], g["R_cut"], g["opts"])
     return (i, float(val), bool(ok))
 
 

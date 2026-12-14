@@ -160,6 +160,23 @@ def _wo_sub_lenses(subs_WO, macro, xi0_WO, rot, truncated_nfw):
     return lenses, sub_centers, sub_rs
 
 
+def _wo_sub_Mt(subs_WO, macro, xi0_WO):
+    """Per-sub dimensionless far-field monopole ``M_t = psi0 * Mt_closed_n1``
+    (n=1 tNFW total 2-D mass; ``psi0 = 4 kappa_s xs^2``) in WO units. The
+    saddle far-field tail coefficient is set by the subset of these enclosed
+    within the tracing window (the massive subs at large Fermat delay are
+    band-irrelevant); see ``compute_saddle_fw_wo(tail_theory=True)``."""
+    from sazanami_lib.tnfw import Mt_closed_n1
+    rs = np.asarray(subs_WO["rs_sub"], dtype=float)
+    if rs.size == 0:
+        return np.zeros(0)
+    rhos = np.asarray(subs_WO["rhos_sub"], dtype=float)
+    rt = np.asarray(subs_WO["rt_sub"], dtype=float)
+    kappa_s = rhos * rs / macro.Sigma_cr
+    xs = rs / xi0_WO
+    return 4.0 * kappa_s * xs ** 2 * Mt_closed_n1(rt, rs)
+
+
 @dataclass
 class WOFrame:
     Psi_GO_WO: object        # CombinedLens: macro background only (baseline)
@@ -174,6 +191,7 @@ class WOFrame:
     sub_rs_WO: np.ndarray
     n_wo_subs: int
     grad_mag_macro: float
+    sub_Mt_WO: object = None    # per-sub dimensionless far-field monopole M_t
 
 
 def build_wo_frame(macro, micro, *, f0_Hz: float,
@@ -241,6 +259,7 @@ def build_wo_frame(macro, micro, *, f0_Hz: float,
         sub_rs_WO=sub_rs,
         n_wo_subs=int(sub_centers.shape[0]),
         grad_mag_macro=grad_mag,
+        sub_Mt_WO=_wo_sub_Mt(subs_WO, macro, xi0_WO),
     )
 
 
@@ -298,6 +317,7 @@ def build_wo_frame_ext(macro, micro, *, f0_Hz: float,
         sub_rs_WO=sub_rs,
         n_wo_subs=int(sub_centers.shape[0]),
         grad_mag_macro=0.0,
+        sub_Mt_WO=_wo_sub_Mt(wave.subs_WO, macro, xi0_WO),
     )
 
 

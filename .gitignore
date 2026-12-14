@@ -14,14 +14,22 @@ __pycache__/
 status.txt
 
 # Paper (LaTeX) build artifacts
-paper/*.aux
-paper/*.bbl
-paper/*.blg
-paper/*.fdb_latexmk
-paper/*.fls
-paper/*.log
-paper/*.out
-paper/*.synctex.gz
+paper_i/*.aux
+paper_i/*.bbl
+paper_i/*.blg
+paper_i/*.fdb_latexmk
+paper_i/*.fls
+paper_i/*.log
+paper_i/*.out
+paper_i/*.synctex.gz
+paper_ii/*.aux
+paper_ii/*.bbl
+paper_ii/*.blg
+paper_ii/*.fdb_latexmk
+paper_ii/*.fls
+paper_ii/*.log
+paper_ii/*.out
+paper_ii/*.synctex.gz
 
 # OS / editor
 .DS_Store

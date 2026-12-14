@@ -49,6 +49,7 @@ from sazanami_lib.core import (  # noqa: F401
     MIN_ACC, SAD_ACC,
     _ShiftedPsi, WOImage, _classify, refine_wo_image,
     analytic_step_ft, analytic_log_ft,
+    _const_tail_ft, _logtail_ft,
     _pool_init, _pool_one, _parallel_trace,
 )
 
@@ -177,17 +178,35 @@ def compute_minimum_fw_wo(wo, w_WO: np.ndarray, *,
                           opts: TracerOptions | None = None) -> MinFwResult:
     """Corrected-recipe minimum F(w) in the WO frame.
 
-    F_min(w) = √μ e^{iwφ} + (w/2πi) e^{iwφ} · FilonFT_s[ I(φ+s) - 2π√μ ]
-    per lens (full = Psi_GO+WO subs; GO baseline = Psi_GO).
+    F_min(w) = √μ + (w/2πi) · FilonFT_s[ I(φ+s) - 2π√μ ]
+    per lens (full = Psi_GO+WO subs; GO baseline = Psi_GO), each
+    SELF-REFERENCED to its own image arrival time: the e^{iwφ}
+    reference phase is NOT applied (fix 2026-07-17). This matches
+    GLoW's ``Fw_FFT_C`` convention (I(tau) for a single lens is
+    referenced to the minimum's own arrival time by construction) and
+    the minimum-image contract assumed by the detection statistic
+    (F_GO = √μ, real, no w-dependent phase — the min npz schema has no
+    ``min_phifull`` field to strip it with, unlike the saddle's
+    ``sad_phifull``).
+    Before the fix e^{iw·img.phi} was baked in unconditionally, so any
+    nonzero img.phi wound the phase across the band (full ±180°
+    scatter at production w-ranges) and inflated any rho computed from
+    F_full by orders of magnitude. Callers that need the
+    absolute frame-referenced F can re-apply
+    ``exp(1j*w_WO*phi_full)`` / ``exp(1j*w_WO*phi_GO)`` from the
+    returned fields.
 
     ``macro_subtract`` MUST stay False for the minimum: the quadratic
     minimum's matched analytic macro template is exactly the constant
-    2π√μ (its FT is the analytic step √μ e^{iwφ}), so this per-lens
-    formula IS already the rigorous reconstruction — there is no extra
-    macro to subtract (unlike the saddle's arccosh). This default is
-    validated against the independent legacy GLoW Psi_Ext result to
-    ~0.04% (smoothed). ``macro_subtract=True`` introduces a spurious
-    (e^{iwφ_g}-e^{iwφ_f})·macro term and is kept only for diagnostics.
+    2π√μ (its FT is the analytic step — √μ once self-referenced), so
+    this per-lens formula IS already the rigorous reconstruction —
+    there is no extra macro to subtract (unlike the saddle's arccosh).
+    This default is validated against the independent legacy GLoW
+    Psi_Ext result to ~0.04% (smoothed). ``macro_subtract=True``
+    assembles F_full from F_GO plus the compact residual delta_R
+    instead (with self-referencing the two lenses' phases coincide, so
+    the historical spurious (e^{iwφ_g}-e^{iwφ_f})·macro term is gone);
+    it is kept only for diagnostics.
     """
     if wo.image_type != "minimum":
         raise ValueError("compute_minimum_fw_wo expects image_type='minimum'")
@@ -332,8 +351,10 @@ def compute_minimum_fw_wo(wo, w_WO: np.ndarray, *,
                                   s_hi_eff, w_WO)
         return _logtail_ft(a0, c, s_hi_eff, w_WO)
 
-    F_GO = (np.sqrt(img_GO.mu) * np.exp(1j * w_WO * img_GO.phi)
-            + pref * np.exp(1j * w_WO * img_GO.phi) * _ftR(R_g))
+    # Each per-lens F is self-referenced to its own image arrival time:
+    # NO e^{iw phi} reference phase (see docstring; phi_GO/phi_full are
+    # returned for callers that need the absolute reference).
+    F_GO = np.sqrt(img_GO.mu) + pref * _ftR(R_g)
 
     if macro_subtract:
         # Sub modulation from the COMPACT residual delta_R only; the
@@ -342,11 +363,11 @@ def compute_minimum_fw_wo(wo, w_WO: np.ndarray, *,
         ft_d = filon_ft_vectorised(
             s_ext, np.concatenate([[0.0], delta_R]).astype(np.complex128),
             w_WO)
-        F_full = F_GO + np.exp(1j * w_WO * img_full.phi) * (
-            (np.sqrt(img_full.mu) - np.sqrt(img_GO.mu)) + pref * ft_d)
+        F_full = (F_GO
+                  + (np.sqrt(img_full.mu) - np.sqrt(img_GO.mu))
+                  + pref * ft_d)
     else:
-        F_full = (np.sqrt(img_full.mu) * np.exp(1j * w_WO * img_full.phi)
-                  + pref * np.exp(1j * w_WO * img_full.phi) * _ftR(R_f))
+        F_full = np.sqrt(img_full.mu) + pref * _ftR(R_f)
 
     return MinFwResult(
         s_grid=s_grid, I_GO=I_g, I_full=I_f,

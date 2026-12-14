@@ -6,9 +6,9 @@ repository. See [README.md](README.md) for the user-facing overview.
 ## What this is
 
 `sazanami` computes the wave-optics amplification factor F(w) of a strongly
-lensed gravitational wave **minimum image**, with a population of
-cold-dark-matter subhalos (SASHIMI) perturbing the macro image. This is the
-minimum-only **v1**; the saddle image is a later release.
+lensed gravitational wave, per image (minimum and saddle), with a population
+of cold-dark-matter subhalos (SASHIMI) perturbing the macro image. v1.1.0 is
+the code behind Paper II (arXiv:2606.21519).
 
 ## Python environment
 
@@ -47,7 +47,11 @@ ctypes. Rebuild after editing `wo_trace_core.c`.
 ```bash
 python run_prod_fw.py 1                   # one seed -> seed_001.npz
 PROD_NWORKERS=4 python run_prod_fw.py 1   # cap workers (default = all cores)
+PROD_RSAMPLE=1.0 python run_prod_fw.py 1  # Paper II fiducial (default 2.0 = convergence test)
 ```
+
+Run single-threaded BLAS (`OMP_NUM_THREADS=1`); multiprocessing uses macOS
+`spawn`, so scripts are `if __name__ == "__main__"`-guarded.
 
 ## Architecture
 
@@ -61,6 +65,13 @@ WaveOpticsMicroLens(micro)   computes F(w) for that image + its subhalos
 
 - **Minimum** image: GLoW `It_SingleContour_C` + `Fw_FFT_C`, with a GSL
   "true-I(tau)" trace injected (`sazanami._inject_gsl_minimum_It`).
+- **Saddle** image: bespoke patch-localized contour trace
+  (`sazanami_lib.saddle.compute_saddle_fw_clean`) with analytic
+  geometric-optics subtraction + parameter-free analytic far-field tail,
+  cross-checked against GLoW.
+- A subhalo is folded into the macro lens (geometric optics) when either
+  `w_sub` or `w_E` exceeds `w_th_GO = 100`; only the rest enter the
+  diffraction integral.
 - Subhalos: n=1 tNFW (`sazanami_lib.tnfw`), SASHIMI abrupt -> n=1 mass-matched.
 
 ## Key files
@@ -70,7 +81,8 @@ WaveOpticsMicroLens(micro)   computes F(w) for that image + its subhalos
 | `sazanami.py` | top-level pipeline (MacroLens / MicroLens / F(w)) |
 | `sazanami_lib/core.py` | shared WO-frame / image / FT / tracer-pool helpers |
 | `sazanami_lib/minimum.py` | minimum-image F(w) (`compute_minimum_fw_wo`) |
-| `sazanami_lib/solver_rigorous.py` | back-compat shim (re-exports core + minimum) |
+| `sazanami_lib/saddle.py` | saddle-image F(w) (`compute_saddle_fw_clean`) |
+| `sazanami_lib/solver_rigorous.py` | back-compat shim (re-exports core + minimum + saddle) |
 | `sazanami_lib/tnfw.py` | n=1 tNFW math + SASHIMI mass-match |
 | `sazanami_lib/contour_tracer.py` | iso-Fermat contour primitives |
 | `sazanami_lib/wo_frame.py` | wave-optics frame construction |
@@ -94,4 +106,7 @@ WaveOpticsMicroLens(micro)   computes F(w) for that image + its subhalos
 ## Validation
 
 `validate/run_wo_minimum_area_arbiter_tnfw.py` checks the minimum I(tau)
-against a lens-agnostic co-area arbiter.
+against a lens-agnostic co-area arbiter;
+`validate/run_production_saddle_fw_glow10seed.py` checks the saddle F(w)
+against GLoW's own FFT on the same traced I(s).
+`sazanami_lib/tests/test_minimum_tail.py` holds regression tests.

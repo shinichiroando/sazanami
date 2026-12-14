@@ -13,11 +13,13 @@ the ripples.
 ---
 
 `sazanami` computes the wave-optics amplification factor F(w) of a strongly
-lensed gravitational wave **minimum image**, when that image is perturbed by a
-population of cold-dark-matter subhalos. It targets the imprint of substructure
-on lensed massive-black-hole-binary signals in the LISA band.
+lensed gravitational wave, **image by image** (the minimum and the saddle),
+when the macro image is perturbed by a population of cold-dark-matter subhalos.
+It targets the imprint of substructure on lensed massive-black-hole-binary
+signals in the LISA band.
 
-This is **v1 (minimum-only)**; the saddle-image extension is a later release.
+**v1.1.0** is the code behind Paper II (arXiv:2606.21519), which adds the
+saddle image to the minimum-only v1.0.0 used for Paper I.
 
 The pipeline:
 
@@ -25,9 +27,13 @@ The pipeline:
   subhalos) and finds its images (stationary points of the Fermat potential);
 - draws a light-subhalo population near a chosen macro image with the
   **SASHIMI** subhalo model (bundled `sashimi_c.py`);
-- computes the **minimum**-image F(w) via GLoW's time-/frequency-domain
-  solvers (`It_SingleContour_C` + `Fw_FFT_C`), with a GSL "true-I(tau)"
-  contour trace injected for accuracy.
+- computes F(w) for that image:
+  - **minimum** image -- GLoW's time-/frequency-domain solvers
+    (`It_SingleContour_C` + `Fw_FFT_C`), with a GSL "true-I(tau)" contour
+    trace injected for accuracy;
+  - **saddle** image -- a bespoke patch-localized contour trace with analytic
+    geometric-optics subtraction and an analytic far-field tail, cross-checked
+    against GLoW.
 
 Subhalos use a truncated-NFW (tNFW, n=1 Baltz-Marshall-Oguri) profile, which
 requires a small, purely additive **tNFW lens patch to GLoW** (see below).
@@ -86,22 +92,43 @@ The run uses **all available CPU cores** by default; cap it with
 `PROD_NWORKERS=4 python run_prod_fw.py 1`. Each seed writes a self-contained
 `seed_{NNN}.npz`; existing files are skipped, so interrupted runs resume.
 
+Other environment overrides: `PROD_OUTDIR` (output directory), `PROD_STATUS`
+(status-file name), `PROD_YSRC` (source impact parameter, default 0.1) and
+`PROD_RSAMPLE` (light-subhalo sampling radius in units of R_near, default 2.0).
+**The Paper II fiducial ensemble uses `PROD_RSAMPLE=1.0`**; the default 2.0 is
+the convergence-doubling test of that paper:
+
+```bash
+PROD_RSAMPLE=1.0 python run_prod_fw.py 1
+```
+
 ## Output
 
-Each `seed_{NNN}.npz` holds, for the minimum image: the frequency grid and
-complex amplification (`min_w`/`min_Fw`), the time-domain curves
-(`min_ItH`/`min_ItL`), the macro Fermat data (`min_fermat`/`min_jac`/
-`min_sqrtmu`), and the per-image light-subhalo catalog (`min_m_sub`,
-positions, `rs`/`rhos`/`rt`, wave-/geometric-optics flags). See
+Each `seed_{NNN}.npz` holds, for both images: the frequency grid and complex
+amplification (`min_w`/`min_Fw`, `sad_w`/`sad_Fw`, with the saddle GO reference
+`sad_FGO`), the time-/arc-domain curves (`min_ItH`/`min_ItL`,
+`sad_Ifull`/`sad_IGO`), the macro Fermat data (`*_fermat`, `*_jac`,
+`*_sqrtmu`), the per-image light-subhalo catalogs (`*_m_sub`, positions,
+`rs`/`rhos`/`rt`, wave-/geometric-optics flags) and the macro-level heavy
+subhalo catalog (`heavy_*`). The physical frequency is `f = w * f0` with
+`f0 = 3 mHz`. The saddle F(w) carries the linear macro-delay phase
+`w * sad_phifull`; `dt_sec` is wall-clock time, not a physical delay. See
 `run_prod_fw.py` for the exact key list.
 
 ## Validation / reproduction
 
-`validate/` holds the minimum-image cross-check:
+`validate/` holds the cross-checks:
 
 - `run_wo_minimum_area_arbiter_tnfw.py` -- minimum I(tau) vs a lens-agnostic
   co-area arbiter;
+- `run_production_saddle_fw_glow10seed.py` -- saddle F(w) from the production
+  recipe vs GLoW's own FFT (`Fw_FFT_C`) on the same traced I(s), over 10 seeds;
+- `run_wo_saddle_glowFT_gate.py` -- an analytic pure-quadratic saddle I(tau)
+  through GLoW's FFT, checked against the exact GO answer;
 - `plot_area_arbiter_tnfw.py` -- plotting helper.
+
+`sazanami_lib/tests/test_minimum_tail.py` holds regression tests (runs under
+pytest or standalone).
 
 ## Repository layout
 
@@ -110,15 +137,17 @@ sazanami.py              top-level pipeline (MacroLens, MicroLens, F(w))
 sazanami_lib/            production library
   core.py                shared WO-frame / image / FT / tracer-pool helpers
   minimum.py             minimum-image F(w) (compute_minimum_fw_wo)
-  solver_rigorous.py     back-compat shim (re-exports core + minimum)
+  saddle.py              saddle-image F(w) (compute_saddle_fw_clean)
+  solver_rigorous.py     back-compat shim (re-exports core + minimum + saddle)
   tnfw.py                n=1 tNFW math + SASHIMI mass-match
   contour_tracer.py      iso-Fermat contour primitives
   solver.py              contour-solver helpers
   wo_frame.py            wave-optics frame construction
   wo_trace_c/            GSL adaptive contour tracer (C, via ctypes)
+  tests/                 regression tests
 sashimi_c.py             SASHIMI subhalo model (bundled)
 run_prod_fw.py           production Monte Carlo runner
-validate/                minimum-image validation driver
+validate/                validation / cross-check drivers
 GLoW_tNFW_reproducibility.md   how to add the tNFW lens to GLoW
 ```
 
@@ -138,5 +167,12 @@ bundled `sashimi_c.py` is part of SASHIMI by the same author.
 
 ## Citation
 
-If you use `sazanami`, please cite the accompanying paper (in preparation) and
-the upstream GLoW and SASHIMI works.
+If you use `sazanami`, please cite the accompanying papers and the upstream
+GLoW and SASHIMI works:
+
+- S. Ando, *Wave-optics imprints of dark matter subhalos on strongly lensed
+  gravitational waves*, [arXiv:2603.04267](https://arxiv.org/abs/2603.04267)
+  (Paper I; minimum image, v1.0.0);
+- S. Ando, *Wave-optics imprints of dark matter subhalos on strongly lensed
+  gravitational waves. II. Saddle images and detectability*,
+  [arXiv:2606.21519](https://arxiv.org/abs/2606.21519) (Paper II; v1.1.0).
